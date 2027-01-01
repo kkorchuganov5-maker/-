@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Флаговая дуэль</title>
+<style>
+:root{color-scheme:light dark;--bg:#e9eef6;--card:#fff;--ink:#14213d;--mut:#5d6b85;--acc:#1d4ed8}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1729;--card:#1b2640;--ink:#eef2fb;--mut:#9aa8c7;--acc:#5b8cff}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Trebuchet MS",system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:12px;text-align:center}
+h1{margin:10px 0;font-size:2rem}h2{margin:6px 0}
+.mut{color:var(--mut);font-size:.85rem}
+button{font:inherit;border:2px solid var(--mut);background:var(--card);color:var(--ink);border-radius:10px;padding:9px 12px;cursor:pointer}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.big{width:100%;margin-top:12px;background:var(--acc);border-color:var(--acc);color:#fff;font-size:1.15rem}
+.row{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:8px 0}
+svg{display:block;width:100%;height:auto}
+.flag{border:2px solid #000;background:#fff}
+.hud{display:flex;justify-content:space-between;font-size:1.1rem}
+.chip{width:46px;height:42px;padding:0;font-weight:bold;text-shadow:0 0 3px #fff,0 0 3px #fff;color:#000}
+.chip.on{outline:4px solid var(--acc)}
+#wheelBox{position:relative;width:min(220px,62vw);margin:auto;touch-action:none}
+#wheel{width:100%;display:block;border-radius:50%}
+#dot{position:absolute;width:18px;height:18px;margin:-9px;border:3px solid #fff;border-radius:50%;box-shadow:0 0 0 2px #000;pointer-events:none}
+#val{width:100%;height:32px}
+.duo{display:flex;gap:10px}.duo>div{flex:1}
+.pct{font-size:2.4rem;font-weight:bold;transition:color .1s}
+.duo .flag{border-width:4px;transition:border-color .1s,box-shadow .3s}
+.pop{animation:pop .5s}@keyframes pop{40%{transform:scale(1.3)}}
+.hurt{animation:hurt .6s 2}@keyframes hurt{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}.grid button{padding:8px 0}
+.hud span{display:flex;align-items:center;gap:4px}
+.hp{width:32px;height:32px;overflow:visible;filter:drop-shadow(0 4px 3px #0008)}
+.boom{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;animation:out 1.9s forwards}.boom .hp{width:170px;height:170px}
+@keyframes out{80%{opacity:1}100%{opacity:0}}
+.hl,.hr{transform-origin:50px 60px;animation:fall 1.4s forwards}.hl{--d:-1}.hr{--d:1}
+@keyframes fall{10%,30%{transform:translateX(-3px)}20%{transform:translateX(3px)}40%{transform:translateX(calc(var(--d)*8px)) rotate(calc(var(--d)*10deg));opacity:1}100%{transform:translate(calc(var(--d)*40px),110px) rotate(calc(var(--d)*80deg));opacity:0}}
+.crack{fill:none;stroke:#fff;stroke-width:4;stroke-dasharray:110;animation:crk 1s forwards}
+@keyframes crk{0%{stroke-dashoffset:110}40%{stroke-dashoffset:0;opacity:1}60%,100%{opacity:0}}
+.sh{opacity:0;animation:shard .8s .5s}@keyframes shard{0%{opacity:1}100%{opacity:0;transform:translate(var(--x),var(--y))}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<radialGradient id="hg" cx=".35" cy=".28" r=".8"><stop offset="0" stop-color="#ffa3b1"/><stop offset=".45" stop-color="#ee2441"/><stop offset="1" stop-color="#7d0416"/></radialGradient>
+<radialGradient id="he" cx=".35" cy=".28" r=".8"><stop offset="0" stop-color="#8b93a6"/><stop offset="1" stop-color="#2d3340"/></radialGradient>
+<clipPath id="cl"><path d="M0 0H50V21L40 38L56 52L42 68L50 90V100H0Z"/></clipPath>
+<clipPath id="cr"><path d="M100 0H50V21L40 38L56 52L42 68L50 90V100H100Z"/></clipPath>
+</defs></svg><main id="app"></main>
+<script>
+const W='#FFFFFF',K='#000000';
+const r=(x,y,w,h)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}"/>`,
+p=d=>`<path d="${d}"/>`,
+o=(x,y,R)=>`<circle cx="${x}" cy="${y}" r="${R}"/>`,
+cross=(x,w)=>p(`M${x-w/2} 0h${w}V${100-w/2}H300v${w}H${x+w/2}V200h-${w}V${100+w/2}H0v-${w}H${x-w/2}Z`),
+X=d=>{const e=d*2/3;return p(`M0 0H${d}L150 ${100-e}L${300-d} 0H300V${e}L${150+d} 100L300 ${200-e}V200H${300-d}L150 ${100+e}L${d} 200H0V${200-e}L${150-d} 100L0 ${e}Z`)};
+const star=(x,y,R)=>p('M'+[...Array(10)].map((_,i)=>{const a=i*Math.PI/5-Math.PI/2,q=i%2?R*.4:R;return(x+q*Math.cos(a)).toFixed(1)+' '+(y+q*Math.sin(a)).toFixed(1)}).join('L')+'Z');
+const flags=[];
+function F(t,n,c,parts,L){flags.push({t,n,c:c.split(' '),parts:parts.map((s,i)=>Array.isArray(s)?s:[i,s]),L})}
+function S(t,n,c,vert,w){const k=c.split(' ');w=w||k.map(()=>1);const sum=w.reduce((a,b)=>a+b);let a=0;const P=[],L=[];
+w.forEach(q=>{const s=q/sum*(vert?300:200);P.push(vert?r(a,0,s,200):r(0,a,300,s));L.push(vert?[a+s/2,100]:[150,a+s/2]);a+=s});F(t,n,c,P,L)}
+const bg=r(0,0,300,200);
+// лёгкие
+S(1,'Россия',W+' #0039A6 #D52B1E');
+{const P=[bg],st=200/13;for(let i=1;i<13;i+=2)P.push([1,r(0,i*st,300,st)]);P.push([2,r(0,0,126,st*7)]);
+for(const x of[16,47,79,110])for(const y of[20,86])P.push([1,o(x,y,6)]);
+F(1,'США','#B22234 #FFFFFF #3C3B6E',P,[[260,192],[260,177],[63,54]])}
+F(1,'Великобритания','#012169 #FFFFFF #C8102E',[bg,X(42),[2,X(15)],[1,cross(150,66)],[2,cross(150,40)]],[[75,18],[150,66],[150,100]]);
+F(1,'Англия',W+' #CE1126',[bg,cross(150,40)],[[70,45],[150,100]]);
+F(1,'Финляндия',W+' #003580',[bg,cross(110,50)],[[215,40],[110,100]]);
+F(1,'Северная Македония','#D20000 #FFE600',[bg,p('M135 0h30L150 100ZM135 200h30L150 100ZM0 85v30L150 100ZM300 85v30L150 100ZM0 0h38L150 100L0 25ZM300 0h-38L150 100L300 25ZM0 200h38L150 100L0 175ZM300 200h-38L150 100L300 175Z'),[0,o(150,100,38)],[1,o(150,100,30)]],[[85,100],[150,100]]);
+S(1,'Германия',K+' #DD0000 #FFCE00');
+S(1,'Франция','#002654 #FFFFFF #ED2939',1);
+S(1,'Италия','#009246 #FFFFFF #CE2B37',1);
+F(1,'Япония',W+' #BC002D',[bg,o(150,100,60)],[[40,40],[150,100]]);
+S(1,'Украина','#0057B7 #FFD700');
+F(1,'Швеция','#006AA7 #FECC00',[bg,cross(110,40)],[[215,40],[110,100]]);
+F(1,'Швейцария','#DA291C #FFFFFF',[bg,p('M125 35h50v40h40v50h-40v40h-50v-40H85V75h40Z')],[[40,40],[150,100]]);
+// средние
+S(2,'Эстония','#0072CE #000000 #FFFFFF');
+S(2,'Литва','#FDB913 #006A44 #C1272D');
+S(2,'Бельгия',K+' #FDDA24 #EF3340',1);
+F(2,'Нигерия','#008751 #FFFFFF',[bg,r(100,0,100,200)],[[50,100],[150,100]]);
+S(2,'Ирландия','#169B62 #FFFFFF #FF883E',1);
+S(2,'Колумбия','#FCD116 #003893 #CE1126',0,[2,1,1]);
+F(2,'Чехия',W+' #D7141A #11457E',[r(0,0,300,100),r(0,100,300,100),p('M0 0L150 100L0 200Z')],[[200,50],[200,150],[50,100]]);
+F(2,'Бангладеш','#006A4E #F42A41',[bg,o(135,100,60)],[[250,40],[135,100]]);
+F(2,'Норвегия','#BA0C2F #FFFFFF #00205B',[bg,cross(110,50),cross(110,25)],[[220,40],[93,40],[110,100]]);
+F(2,'Таиланд','#A51931 #F4F5F8 #2D2A4A',[bg,r(0,33,300,134),r(0,67,300,66)],[[150,17],[150,50],[150,100]]);
+F(2,'Аргентина','#74ACDF #FFFFFF #F6B40E',[bg,r(0,67,300,66),o(150,100,24)],[[150,33],[70,100],[150,100]]);
+{let d='M90 0H300V200H90';for(let i=9;i>0;i--)d+=`L125 ${(i-.5)*200/9}L90 ${(i-1)*200/9}`;F(2,'Катар',W+' #8A1538',[bg,p(d+'Z')],[[45,100],[210,100]])}
+// сложные
+F(3,'Латвия','#9E3039 #FFFFFF',[bg,r(0,80,300,40)],[[150,40],[150,100]]);
+F(3,'Ямайка','#009B3A #000000 #FED100',[bg,p('M0 0L150 100L0 200ZM300 0L150 100L300 200Z'),X(36)],[[150,30],[40,100],[150,100]]);
+F(3,'Гайана','#009E49 #FFFFFF #FCD116 #000000 #CE1126',[bg,p('M0 0L300 100L0 200Z'),p('M0 18L264 100L0 182Z'),p('M0 0L150 100L0 200Z'),p('M0 24L118 100L0 176Z')],[[250,30],[150,57],[190,100],[50,46],[40,100]]);
+F(3,'Сейшелы','#003F87 #FCD856 #D62828 #FFFFFF #007A3D',[p('M0 200V0H100Z'),p('M0 200L100 0H200Z'),p('M0 200L200 0H300V67Z'),p('M0 200L300 67V133Z'),p('M0 200L300 133V200Z')],[[28,50],[108,40],[225,45],[250,100],[250,174]]);
+F(3,'Танзания','#1EB53A #00A3DD #FCD116 #000000',[p('M0 0H300L0 200Z'),p('M300 0V200H0Z'),p('M0 200V140L210 0H300V60L90 200Z'),p('M0 200V160L240 0H300V40L60 200Z')],[[60,40],[240,160],[105,80],[150,100]]);
+F(3,'Палау','#4AADD6 #FFDE00',[bg,o(135,100,60)],[[250,40],[135,100]]);
+S(3,'Габон','#009E60 #FCD116 #3A75C4');
+S(3,'Сьерра-Леоне','#1EB53A #FFFFFF #0072C6');
+S(3,'Маврикий','#EA2839 #1A206D #FFD500 #00A551');
+F(3,'Ботсвана','#75AADB #FFFFFF #000000',[bg,r(0,72,300,56),r(0,83,300,34)],[[150,36],[150,77],[150,100]]);
+
+S(1.5,'Польша',W+' #DC143C');
+S(1.5,'Нидерланды','#AE1C28 #FFFFFF #21468B');
+F(1.5,'Австрия','#ED2939 #FFFFFF',[bg,r(0,67,300,66)],[[150,33],[150,100]]);
+F(1.5,'Дания','#C8102E #FFFFFF',[bg,cross(110,36)],[[215,40],[110,100]]);
+F(1.5,'Канада','#D80621 #FFFFFF',[bg,r(75,0,150,200),[0,p('M150 30l14 27 14-7-7 36 18-17 3 11 18-4-7 24 9 5-32 27 4 12-30-5 1 31h-10l1-31-30 5 4-12-32-27 9-5-7-24 18 4 3-11 18 17-7-36 14 7Z')]],[[37,100],[100,25]]);
+F(1.5,'Китай','#EE1C25 #FFFF00',[bg,...[[50,50,30],[100,20,10],[120,40,10],[120,70,10],[100,90,10]].map(a=>[1,star(...a)])],[[220,130],[50,50]]);
+F(1.5,'Бразилия','#009B3A #FEDF00 #002776',[bg,p('M150 18L278 100L150 182L22 100Z'),o(150,100,46)],[[30,30],[72,100],[150,100]]);
+F(1.5,'Испания','#AA151B #F1BF00',[bg,r(0,50,300,100)],[[150,25],[150,100]]);
+S(2.5,'Венгрия','#CE2939 #FFFFFF #477050');
+S(2.5,'Болгария',W+' #00966E #D62612');
+S(2.5,'Румыния','#002B7F #FCD116 #CE1126',1);
+S(2.5,'Армения','#D90012 #0033A0 #F2A800');
+F(2.5,'Сомали','#4189DD #FFFFFF',[bg,star(150,100,50)],[[40,40],[150,100]]);
+S(2.5,'Боливия','#D52B1E #F9E300 #007934');
+S(2.5,'Мали','#14B53A #FCD116 #CE1126',1);
+F(2.5,'Чили',W+' #D52B1E #0039A6',[r(0,0,300,100),r(0,100,300,100),r(0,0,100,100),[0,star(50,50,28)]],[[200,50],[150,150],[15,20]]);
+F(2.5,'ОАЭ','#FF0000 #00732F #FFFFFF #000000',[r(0,0,75,200),r(75,0,225,67),r(75,67,225,66),r(75,133,225,67)],[[37,100],[188,33],[188,100],[188,167]]);
+F(3.5,'Суринам','#377E3F #FFFFFF #B40A2D #ECC81D',[bg,r(0,40,300,120),r(0,60,300,80),star(150,100,32)],[[150,20],[150,50],[60,100],[150,100]]);
+F(3.5,'Куба','#002A8F #FFFFFF #CF142B',[bg,[1,r(0,40,300,40)],[1,r(0,120,300,40)],[2,p('M0 0L173 100L0 200Z')],[1,star(58,100,28)]],[[230,20],[230,60],[25,50]]);
+F(3.5,'Того','#006A4E #FFCE00 #D21034 #FFFFFF',[bg,[1,r(0,40,300,40)],[1,r(0,120,300,40)],[2,r(0,0,120,120)],[3,star(60,60,35)]],[[210,20],[210,60],[15,20],[60,60]]);
+F(3.5,'Бенин','#008751 #FCD116 #E8112D',[r(0,0,120,200),r(120,0,180,100),r(120,100,180,100)],[[60,100],[210,50],[210,150]]);
+F(3.5,'Коста-Рика','#002B7F #FFFFFF #CE1126',[bg,r(0,33,300,134),r(0,67,300,66)],[[150,17],[150,50],[150,100]]);
+F(3.5,'Гамбия','#CE1126 #FFFFFF #0C1C8C #3A7728',[bg,r(0,67,300,66),r(0,78,300,44),r(0,133,300,67)],[[150,33],[150,73],[150,100],[150,167]]);
+F(3.5,'Доминикана',W+' #002D62 #CE1126',[bg,[1,r(0,0,130,80)],[2,r(170,0,130,80)],[2,r(0,120,130,80)],[1,r(170,120,130,80)]],[[150,100],[65,40],[235,40]]);
+F(3.5,'Кувейт','#007A3D #FFFFFF #CE1126 #000000',[bg,r(0,67,300,66),r(0,133,300,67),p('M0 0L75 67V133L0 200Z')],[[180,33],[180,100],[180,167],[35,100]]);
+F(3.5,'Тринидад и Тобаго','#DA1A35 #FFFFFF #000000',[bg,p('M0 0H80L300 200H220Z'),p('M18 0H62L282 200H238Z')],[[240,50],[119,100],[150,100]]);
+flags.sort((a,b)=>a.t-b.t).forEach((f,i)=>f.r=i);
+
+const AI='Новичок Ученик Турист Любитель Знаток Эрудит Художник Географ Профи Эксперт Мастер Гроссмейстер Легенда'.split(' ').map((n,i)=>{const t=i/12,m=(a,b)=>a*(b/a)**t;
+return{n,know:i>9?flags.length:24+i*4,mem:m(.085,.004),jit:m(.017,.002),tol:m(.048,.007),sp:.15+.07*t}});
+let ai=0,fd=0,G,timer,AC;
+const $=id=>document.getElementById(id),app=$('app'),clamp=x=>Math.max(0,Math.min(1,x));
+
+function beep(f,d=.08,type='triangle',at=0,vol=.12){try{AC=AC||new(window.AudioContext||window.webkitAudioContext)();AC.resume();
+const t=AC.currentTime+at,os=AC.createOscillator(),g=AC.createGain();os.type=type;os.frequency.value=f;
+g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+d);os.connect(g).connect(AC.destination);os.start(t);os.stop(t+d)}catch(e){}}
+
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+function hsv2hex(x,y,v){const h=(Math.atan2(y,x)*180/Math.PI+360)%360,s=Math.min(1,Math.hypot(x,y));
+return'#'+[5,3,1].map(n=>{const k=(n+h/60)%6;return Math.round(255*(v-v*s*Math.max(0,Math.min(k,4-k,1)))).toString(16).padStart(2,'0')}).join('')}
+function hex2pos(hex){const[R,g,b]=rgb(hex).map(a=>a/255),v=Math.max(R,g,b),d=v-Math.min(R,g,b);
+let h=0;if(d)h=v==R?(g-b)/d:v==g?(b-R)/d+2:(R-g)/d+4;const s=v?d/v:0,a=h*Math.PI/3;return[s*Math.cos(a),s*Math.sin(a),v]}
+function lab(hex){const[R,g,b]=rgb(hex).map(a=>{a/=255;return a>.04045?((a+.055)/1.055)**2.4:a/12.92});
+const f=t=>t>.008856?Math.cbrt(t):7.787*t+16/116,x=f((.4124*R+.3576*g+.1805*b)/.95047),y=f(.2126*R+.7152*g+.0722*b),z=f((.0193*R+.1192*g+.9505*b)/1.08883);
+return[116*y-16,500*(x-y),200*(y-z)]}
+const match=(a,b)=>{const A=lab(a),B=lab(b);return Math.max(0,100-Math.hypot(A[0]-B[0],A[1]-B[1],A[2]-B[2]))};
+const gauss=()=>(Math.random()+Math.random()+Math.random()-1.5)*2;
+const shuffle=a=>a.map(x=>[Math.random(),x]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
+
+function svg(f,fill,nums,sel){return`<svg viewBox="0 0 300 200">${f.parts.map(([i,s])=>`<g data-i="${i}" fill="${fill[i]||W}" ${nums?'stroke="#000" stroke-width="1.5"':''}>${s}</g>`).join('')}${nums?f.L.map(([x,y],i)=>`<g data-i="${i}">${sel==i?`<circle cx="${x}" cy="${y}" r="11" fill="#fff" stroke="#1d4ed8" stroke-width="3"/>`:''}<text x="${x}" y="${y+5}" text-anchor="middle" font-size="14" font-weight="bold" fill="#000" stroke="#fff" stroke-width="3" paint-order="stroke">${i+1}</text></g>`).join(''):''}</svg>`}
+
+const pool=()=>fd==13?flags:flags.slice(Math.round(fd*(flags.length-8)/12)).slice(0,8);
+function menu(){clearTimeout(timer);
+const grid=(cur,key,extra='')=>`<div class="grid">${AI.map((_,i)=>`<button class="${i==cur?'on':''}" data-${key}="${i}">${i+1}</button>`).join('')}${extra}</div>`;
+app.innerHTML=`<h1>🏁 Флаговая дуэль</h1><p>Раскрась флаг точнее, чем ИИ. У каждого по 3 жизни.</p>
+<h2>Соперник: ${AI[ai].n}</h2>${grid(ai,'a')}
+<h2>Флаги: ${fd<13?'сложность '+(fd+1):'все'}</h2>${grid(fd,'f',`<button class="${fd==13?'on':''}" data-f="13">Все</button>`)}
+<div class="mut">Например: ${shuffle(pool()).slice(0,4).map(f=>f.n).join(', ')}</div>
+<button class="big" id="go">Играть</button>
+<details class="mut"><summary>Хранилище ИИ: ${AI[ai].know} из ${flags.length} флагов</summary>${flags.slice(0,AI[ai].know).map(f=>f.n).join(', ')}</details>`;
+app.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{ai=+b.dataset.a;menu()});
+app.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{fd=+b.dataset.f;menu()});
+$('go').onclick=()=>{beep(500);G={me:3,bot:3,deck:[],round:0};round()}}
+
+const HP='M50 90C20 68 5 52 5 33C5 18 16 8 29 8C38 8 46 13 50 21C54 13 62 8 71 8C84 8 95 18 95 33C95 52 80 68 50 90Z';
+const body=g=>`<path d="${HP}" fill="url(#${g})" stroke="${g=='hg'?'#5e0110':'#222835'}" stroke-width="3"/>`;
+const full=()=>body('hg')+'<ellipse cx="29" cy="27" rx="14" ry="8" transform="rotate(-35 29 27)" fill="#fff" opacity=".8"/><circle cx="73" cy="23" r="4" fill="#fff" opacity=".55"/><path d="M87 44Q78 62 58 77" fill="none" stroke="#ff8b9b" stroke-width="4" stroke-linecap="round" opacity=".6"/>';
+const broken=()=>body('he')+['l','r'].map(c=>`<g class="h${c}"><g clip-path="url(#c${c})">${full()}</g></g>`).join('')+'<path class="crack" d="M50 21L40 38L56 52L42 68L50 90"/>'+[[-60,-40],[55,-50],[-55,30],[60,25],[5,-65],[-15,60]].map(([x,y])=>`<path class="sh" style="--x:${x}px;--y:${y}px" d="M50 50l12 3-9 10z" fill="#ee2441"/>`).join('');
+const heart=x=>`<svg class="hp" viewBox="0 0 100 100">${x}</svg>`;
+const hearts=(n,br)=>[0,1,2].map(i=>heart(i<n?full():br&&i==n?broken():body('he'))).join('');
+function crack(){try{const n=AC.sampleRate*.3|0,b=AC.createBuffer(1,n,AC.sampleRate),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()-.5)*(1-i/n)**4;
+const q=AC.createBufferSource();q.buffer=b;q.connect(AC.destination);q.start(AC.currentTime+.55)}catch(e){}}
+const hud=()=>`<div class="hud"><span id="hm">Ты ${hearts(G.me)}</span><span id="hb">ИИ ${hearts(G.bot)}</span></div>`;
+
+function round(){
+if(!G.deck.length)G.deck=shuffle(pool());
+const f=G.f=G.deck.pop();G.round++;G.sel=0;G.mine=[];G.theirs=[];G.pos=f.c.map(()=>[0,0,1]);G.done=G.sent=false;
+app.innerHTML=`${hud()}<h2>Раунд ${G.round}: ${f.n}</h2><div class="flag" id="fl"></div><div class="row" id="chips"></div>
+<div id="wheelBox"><canvas id="wheel" width="300" height="300"></canvas><div id="dot"></div></div>
+<label class="mut">Яркость<input type="range" id="val" min="0" max="100"></label>
+<div class="mut" id="st"></div><button class="big" id="ok">Подтвердить флаг</button><button id="quit">В меню</button>`;
+const cv=$('wheel'),cx=cv.getContext('2d'),im=cx.createImageData(300,300);
+for(let y=0;y<300;y++)for(let x=0;x<300;x++){const a=(x-150)/150,b=(y-150)/150;if(a*a+b*b>1)continue;im.data.set([...rgb(hsv2hex(a,b,1)),255],(y*300+x)*4)}
+cx.putImageData(im,0,0);
+const pick=e=>{if(G.sent)return;const q=cv.getBoundingClientRect();let a=(e.clientX-q.left)/q.width*2-1,b=(e.clientY-q.top)/q.height*2-1;const m=Math.max(1,Math.hypot(a,b));
+const s=G.pos[G.sel];s[0]=a/m;s[1]=b/m;apply()};
+$('wheelBox').onpointerdown=e=>{e.target.setPointerCapture(e.pointerId);pick(e)};
+$('wheelBox').onpointermove=e=>{if(e.buttons)pick(e)};
+$('val').oninput=e=>{if(!G.sent){G.pos[G.sel][2]=e.target.value/100;apply()}};
+$('fl').onclick=e=>{const g=e.target.closest('[data-i]');if(g){G.sel=+g.dataset.i;beep(600,.05);draw()}};
+$('ok').onclick=()=>{if(f.c.some((_,i)=>!G.mine[i])){$('st').textContent='Сначала раскрась все цифры: 1–'+f.c.length;beep(150,.2,'square');return}
+G.sent=true;$('ok').disabled=true;beep(700);if(G.done)result();else $('ok').textContent='Ждём ИИ…'};
+$('quit').onclick=menu;
+draw();clearTimeout(timer);think()}
+
+function apply(){G.mine[G.sel]=hsv2hex(...G.pos[G.sel]);draw()}
+function draw(){const f=G.f,[x,y,v]=G.pos[G.sel];
+$('fl').innerHTML=svg(f,G.mine,true,G.sel);
+$('chips').innerHTML=f.c.map((_,i)=>`<button class="chip ${i==G.sel?'on':''}" style="background:${G.mine[i]||W}">${i+1}</button>`).join('');
+[...$('chips').children].forEach((b,i)=>b.onclick=()=>{G.sel=i;draw()});
+$('dot').style.left=50+x*50+'%';$('dot').style.top=50+y*50+'%';$('dot').style.background=hsv2hex(x,y,v);
+$('wheel').style.filter=`brightness(${v})`;$('val').value=v*100}
+
+// ИИ водит скрытым курсором по колесу и ползунку
+function think(){const L=AI[ai],f=G.f,known=f.r<L.know;G.known=known;
+const guess=shuffle([W,W,'#d00000','#d00000','#0040a0','#008c45','#ffd000',K]).filter((c,i,a)=>a.indexOf(c)==i);
+let i=0,cur=[0,0,1],vel=[0,0,0],goal,steps,wait;
+const aim=()=>{const t=hex2pos(known?f.c[i]:guess[i%guess.length]);goal=t.map(a=>a+gauss()*L.mem);
+const m=Math.max(1,Math.hypot(goal[0],goal[1]));goal=[goal[0]/m,goal[1]/m,clamp(goal[2])];steps=0;wait=6+Math.random()*10};
+const tick=()=>{$('st').textContent=`ИИ выбирает цвет ${i+1} из ${f.c.length}…`+(G.sent?' Твой флаг принят.':'');
+if(wait-->0){}else{
+vel=vel.map((q,j)=>q*.45+(goal[j]-cur[j])*L.sp+gauss()*L.jit*(steps<25?1:.3));
+cur=cur.map((q,j)=>q+vel[j]);const m=Math.max(1,Math.hypot(cur[0],cur[1]));cur=[cur[0]/m,cur[1]/m,clamp(cur[2])];
+const dist=Math.hypot(...cur.map((q,j)=>q-goal[j]));
+if(++steps>6&&dist<L.tol||steps>40){G.theirs[i]=hsv2hex(...cur);if(++i==f.c.length){G.done=true;$('st').textContent='ИИ готов ✔';if(G.sent)result();return}aim()}}
+timer=setTimeout(tick,50)};
+aim();tick()}
+
+function result(){const f=G.f,score=c=>f.c.reduce((s,t,i)=>s+match(t,c[i]),0)/f.c.length,sc=[Math.round(score(G.mine)*10)/10,Math.round(score(G.theirs)*10)/10];
+app.innerHTML=`${hud()}<h2>${f.n}: настоящий флаг</h2><div class="flag" style="max-width:300px;margin:auto">${svg(f,f.c)}</div>
+<div class="duo">${['Ты','ИИ'].map((n,k)=>`<div><h2>${n}</h2><div class="flag" id="r${k}">${svg(f,k?G.theirs:G.mine)}</div><div class="pct" id="p${k}">0%</div></div>`).join('')}</div>
+<p class="mut">${G.known?'Этот флаг был в хранилище ИИ.':'ИИ не знал этот флаг и угадывал.'}</p><div id="end" aria-live="polite"></div>`;
+scrollTo(0,0);let t0,last=0;
+const anim=t=>{if(!$('p0'))return;t0=t0||t;const q=clamp((t-t0)/2200),e=1-(1-q)**3;
+sc.forEach((s,k)=>{const v=s*e,col=`hsl(${v*1.2} 85% 45%)`;$('p'+k).textContent=v.toFixed(1)+'%';$('p'+k).style.color=col;$('r'+k).style.borderColor=col;$('r'+k).style.boxShadow=`0 0 ${v/5}px ${col}`});
+if(t-last>70&&q<1){last=t;beep(220+sc[0]*e*7,.05);beep(180+sc[1]*e*5,.04,'sine')}
+q<1?requestAnimationFrame(anim):finish(sc)};
+requestAnimationFrame(anim)}
+
+function finish([a,b]){['p0','p1'].forEach(id=>$(id).classList.add('pop'));
+(a>=85?[523,659,784,1047]:a>=60?[440,554,659]:a>=35?[330,330]:[200,150,100]).forEach((n,i)=>beep(n,.3,a<35?'sawtooth':'triangle',i*.13));
+let text='Ничья, жизни целы';const loser=a<b?'me':b<a?'bot':null;
+if(loser){G[loser]--;text=loser=='me'?'Раунд за ИИ. Ты теряешь жизнь':'Раунд твой! ИИ теряет жизнь';
+const h=$(loser=='me'?'hm':'hb');h.innerHTML=(loser=='me'?'Ты ':'ИИ ')+hearts(G[loser],1);h.classList.add('hurt');crack();
+const big=document.createElement('div');big.className='boom';big.innerHTML=heart(broken());document.body.append(big);setTimeout(()=>big.remove(),1900)}
+const over=!G.me||!G.bot;
+if(over){text=G.me?'🏆 Победа! У ИИ не осталось жизней':'💀 Поражение. Жизни кончились';(G.me?[523,523,784,1047]:[392,330,262,196]).forEach((n,i)=>beep(n,.35,'square',.7+i*.18,.07))}
+$('end').innerHTML=`<h2 class="pop">${text}</h2><button class="big" id="next">${over?'Новая игра':'Следующий раунд'}</button>`;
+$('next').onclick=over?menu:round}
+menu();
+</script></body></html>
